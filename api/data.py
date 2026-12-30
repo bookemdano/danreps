@@ -1,5 +1,6 @@
 import json
 import os
+import re
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
@@ -9,6 +10,13 @@ from botocore.exceptions import ClientError
 BUCKET = "df-2021"
 REGION = "us-east-1"
 KEY_PREFIX = "Data/DanReps/exers"
+
+# The user ID becomes part of the S3 key, so it may only hold characters an Apple user ID (or a
+# plain test name) can have. Without this a userId with "/" in it could read or write other keys
+# under the prefix.
+_USER_ID_RE = re.compile(r"^[A-Za-z0-9._@+-]{1,128}$")
+# Vercel refuses bodies over 4.5 MB anyway; this stops a huge Content-Length being read at all.
+MAX_BODY_BYTES = 4 * 1024 * 1024
 
 _s3 = None
 
@@ -42,6 +50,9 @@ class handler(BaseHTTPRequestHandler):
         if not user_id or api_key != user_id:
             self._send_json(401, {"error": "Unauthorized Bozo"})
             return False
+        if not _USER_ID_RE.match(user_id):
+            self._send_json(400, {"error": "Bad userId Bozo"})
+            return False
         return True
 
     def _get_user_id(self):
@@ -56,29 +67,29 @@ class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self._check_auth():
             return
-        print("Auth successful")
         user_id = self._get_user_id()
         if not user_id:
             return
-        print("user_id successful")
-     
+
+        # The key is not printed: the user ID is also the API key.
         s3_key = f"{KEY_PREFIX}{user_id}.json"
-        print("S3 key " + s3_key)
         try:
-            s3 = _get_s3()
-            print("S3 client created " + str(s3))
-            obj = s3.get_object(Bucket=BUCKET, Key=s3_key)
-            print("Got obj " + str(obj["ContentLength"]))
-            
+            obj = _get_s3().get_object(Bucket=BUCKET, Key=s3_key)
             body = obj["Body"].read().decode("utf-8")
-            print("Got body")
-            self._send_json(200, json.loads(body))
-            print("Send json")
+            data = json.loads(body)
         except ClientError as e:
             if e.response["Error"]["Code"] == "NoSuchKey":
+                # The app treats this exact answer (404 with an "error" field) as "new user".
                 self._send_json(404, {"error": "Not found Bozo"})
             else:
-                raise
+                print("S3 read failed: " + e.response["Error"]["Code"])
+                self._send_json(502, {"error": "Storage error Bozo"})
+            return
+        except ValueError:
+            print("Stored file is not valid JSON")
+            self._send_json(500, {"error": "Stored data is corrupt Bozo"})
+            return
+        self._send_json(200, data)
 
     def do_PUT(self):
         if not self._check_auth():
@@ -88,13 +99,35 @@ class handler(BaseHTTPRequestHandler):
             return
 
         s3_key = f"{KEY_PREFIX}{user_id}.json"
-        content_length = int(self.headers.get("Content-Length", 0))
-        body = self.rfile.read(content_length).decode("utf-8")
-        data = json.loads(body)
-        _get_s3().put_object(
-            Bucket=BUCKET,
-            Key=s3_key,
-            Body=json.dumps(data),
-            ContentType="application/json",
-        )
+        try:
+            content_length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            content_length = -1
+        if content_length <= 0:
+            self._send_json(400, {"error": "Body required Bozo"})
+            return
+        if content_length > MAX_BODY_BYTES:
+            self._send_json(413, {"error": "Too big Bozo"})
+            return
+        try:
+            data = json.loads(self.rfile.read(content_length).decode("utf-8"))
+        except ValueError:
+            self._send_json(400, {"error": "Body is not JSON Bozo"})
+            return
+        # This PUT replaces the user's whole history, so only accept something shaped like it.
+        # A stray body (null, [], an error object) used to overwrite the file.
+        if not isinstance(data, dict) or not isinstance(data.get("ExerItems"), list):
+            self._send_json(400, {"error": "Not workout data Bozo"})
+            return
+        try:
+            _get_s3().put_object(
+                Bucket=BUCKET,
+                Key=s3_key,
+                Body=json.dumps(data),
+                ContentType="application/json",
+            )
+        except ClientError as e:
+            print("S3 write failed: " + e.response["Error"]["Code"])
+            self._send_json(502, {"error": "Storage error Bozo"})
+            return
         self._send_json(200, {"success": True})
