@@ -51,13 +51,13 @@ struct ExerItem : Codable, Hashable, Identifiable, Comparable
     func GetLastSetOn(date: Date) -> SetItem{
         var rv: SetItem?
         if (Sets != nil) {
-            rv = Sets?.last(where: {$0.Timestamp.dateOnly == date})
+            rv = Sets?.last(where: {$0.Timestamp.dateOnly == date.dateOnly})
         }
         return rv ?? SetItem(Weight:50, Reps: 10, Timestamp: Date.distantPast)
     }
     func GetSetsOn(date: Date) -> [SetItem]{
         if (Sets == nil) { return [] }
-        return Sets!.filter { $0.Timestamp.dateOnly == date }
+        return Sets!.filter { $0.Timestamp.dateOnly == date.dateOnly }
     }
     
     func GetStreak() -> Int{
@@ -95,7 +95,7 @@ struct ExerItem : Codable, Hashable, Identifiable, Comparable
     }
     func GetSetCount(date: Date) -> Int {
         if (Sets == nil) { return 0 }
-        return Sets!.filter { $0.Timestamp.dateOnly == date }.count
+        return Sets!.filter { $0.Timestamp.dateOnly == date.dateOnly }.count
     }
     func GetGroupsString() -> String {
         if (Groups == nil) {

@@ -126,9 +126,11 @@ struct ExerSet : Codable
         guard let idx = ExerItems.firstIndex(where: { $0.id == item!.id }) else { return }
         guard var sets = ExerItems[idx].Sets else { return }
 
-        sets.removeAll {
-            $0.Timestamp == lastSet.Timestamp
-        }
+        // Only the one newest set. Sets logged on an earlier day all get the same time (that day
+        // plus 23 hours, see Crush), so removing every set with this timestamp made one Undo
+        // delete all of that exercise's sets for the day.
+        guard let setIdx = sets.lastIndex(where: { $0.Timestamp == lastSet.Timestamp }) else { return }
+        sets.remove(at: setIdx)
 
         ExerItems[idx].Sets = sets
     }

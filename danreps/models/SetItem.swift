@@ -25,14 +25,16 @@ struct SetItem : Codable, Hashable
         return ["Yards", "Miles", "Meters", "KM", "Mins", "Hours"]
     }
     var UnitsEnum: UnitEnum {
-        switch Units {
+        // The picker stores "Yards", "Miles", "Meters", "KM" (UnitStrings). This used to match
+        // only lowercase names, so every unit came out .NA and was compared as if it were meters.
+        switch (Units ?? "").lowercased() {
         case "yards":
             return .Yards
         case "meters":
             return .Meters
         case "miles":
             return .Miles
-        case "kilometers":
+        case "km", "kilometers":
             return .Kilometers
         default:
             return .NA
@@ -40,28 +42,31 @@ struct SetItem : Codable, Hashable
     }
     // return span in meters
     var StandardSpan: Float {
+        let span = Span ?? 0.0
         if (!isDuration()) {
             return 0.0
         } else {
             if (UnitsEnum == .Yards) {
-                return Span! * 0.9144
+                return span * 0.9144
             }
             else if (UnitsEnum == .Miles) {
-                return Span! * 1609.344
+                return span * 1609.344
             }
             else if (UnitsEnum == .Kilometers) {
-                return Span! * 1000
+                return span * 1000
             }
             else {  //if (UnitsEnum == .Meters) {
-                return Span!
+                return span
             }
         }
     }
+    // No force unwraps here: an exercise switched between weight and duration has both kinds of
+    // set in its history (and a set can have neither), and `Reps!` crashed the list on every launch.
     func isGreaterThan(_ other: SetItem) -> Bool {
         if (isDuration()) {
             return (StandardSpan >= other.StandardSpan)
         } else {
-            return (Reps! >= other.Reps! && Weight! >= other.Weight!)
+            return ((Reps ?? 0) >= (other.Reps ?? 0) && (Weight ?? 0) >= (other.Weight ?? 0))
         }
     }
     static func getCsvHeader() -> String {
@@ -93,7 +98,7 @@ struct SetItem : Codable, Hashable
         if (isDuration()) {
             return 0
         } else {
-            return Weight! * Reps!
+            return (Weight ?? 0) * (Reps ?? 0)
         }
     }
     enum CodingKeys: String, CodingKey {
