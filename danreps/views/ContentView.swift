@@ -252,7 +252,6 @@ struct ContentView: View {
         _countdownString = CountdownString()
         DNotices.scheduleNotification("Back at it!", interval: seconds)
         _timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-            let remainingTime = _end?.timeIntervalSince(Date()) ?? 0
             _countdownString = CountdownString()
         }
     }
@@ -263,6 +262,7 @@ struct ContentView: View {
     
     func stopTimer() {
         _timer?.invalidate() // Invalidate existing timer if running
+        DNotices.cancelNotification()   // or "Back at it!" still arrives after an Undo
         _end = nil
         _countdownString = CountdownString()
     }

@@ -19,14 +19,23 @@ struct DNotices
             }
         }
     }
+    static let restIdentifier = "danreps.rest"
+    static func cancelNotification() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [restIdentifier])
+    }
     static func scheduleNotification(_ body: String, interval: TimeInterval) {
         let content = UNMutableNotificationContent()
         content.title = "Reminder"
         content.body = body
         content.sound = .default
 
+        // A trigger of 0 seconds or less throws an Objective-C exception, which ends the app
+        // (a "Wait" of 0 in settings got here on the next set with Rapid on).
+        if (interval <= 0) { return }
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
-        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: trigger)
+        // One fixed name, so a new rest timer replaces the reminder from the one before it
+        // instead of both going off.
+        let request = UNNotificationRequest(identifier: restIdentifier, content: content, trigger: trigger)
 
         let notificationCenter = UNUserNotificationCenter.current()
         Task {

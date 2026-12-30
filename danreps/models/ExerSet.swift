@@ -339,7 +339,10 @@ struct ExerSet : Codable
         if (date.dateOnly == Date().dateOnly) {
             timestamp = Date()  // include time
         } else {
-            timestamp.addTimeInterval(23 * 60 * 60)
+            // 11 pm on that day by the calendar. Adding 23 hours landed on midnight of the next
+            // day on the 23-hour day when clocks go forward, so the set showed up a day late.
+            timestamp = Calendar.current.date(bySettingHour: 23, minute: 0, second: 0, of: date)
+                ?? date.addingTimeInterval(23 * 60 * 60)
         }
         if (ExerItems[idx].isDuration()) {
             ExerItems[idx].Sets?.append(SetItem(Span: set.Span, Units: set.Units, Timestamp: timestamp))
