@@ -20,6 +20,7 @@ struct ExerItemView: View {
     let history: [(Date, String)]?
     @Environment(\.presentationMode) var presentationMode
     @State private var _showDeleteConfirmation = false
+    @State private var _deleted = false
     @State var _name: String = ""
     @State var _notes: String = ""
     @State var _groups: String = ""
@@ -83,8 +84,13 @@ struct ExerItemView: View {
         }
         .onDisappear {
             print("ExerItemView onDisappear")
-            Save()
-            onDone()
+            // Leaving the page saves it, but not after a delete: that save found the exercise
+            // gone and added it back as a new, empty one.
+            if (_deleted) {
+                onDone()
+            } else {
+                Save()
+            }
         }
         .navigationTitle(exerItem.Name)
     }
@@ -93,6 +99,7 @@ struct ExerItemView: View {
     func Delete()
     {
         print("ExerItemView Delete()")
+        _deleted = true
         Task {
             await ExerPersist.Remove(id: exerItem.id)
             presentationMode.wrappedValue.dismiss()
@@ -104,7 +111,8 @@ struct ExerItemView: View {
         print("ExerItemView Save()")
         Task {
             await ExerPersist.Update(id: exerItem.id, name: _name, perSide: _perSide, duration: _duration, notes: _notes, csvGroups: _groups)
-            presentationMode.wrappedValue.dismiss()
+            // Tell the list only now, so it reloads what was just saved and not the copy before it.
+            onDone()
         }
     }
 

@@ -26,6 +26,8 @@ struct ContentView: View {
     @State private var _group: String = "ALL"
     @State private var _summary: String = ""
     @State private var _showSummary = false
+    @State private var _warning: String? = nil  // shown when the data is not safely on the server
+    @State private var _changes = 0             // counts local changes, see Refresh()
 
     var body: some View {
         NavigationStack{
@@ -42,6 +44,12 @@ struct ContentView: View {
                 }){
                     Text("⏭️")
                 }
+            }
+            if let warning = _warning {
+                Text("⚠️ " + warning)
+                    .font(.caption)
+                    .foregroundColor(.red)
+                    .padding(.horizontal)
             }
             List{
                 ForEach(_exerSet.ExerItemsByLastDone(group: _group), id: \.self){ item in
@@ -62,20 +70,20 @@ struct ContentView: View {
                                     Picker("Units", selection: $_set.Units) {
                                         ForEach(SetItem.UnitStrings, id: \.self) { index in
                                             Text("\(index)")
-                                                .tag(index)
+                                                .tag(Optional(index))   // the selection is String?
                                         }
                                     }
                                 } else {
                                     Picker("Wgt", selection: $_set.Weight) {
                                         ForEach(Array(stride(from: 0, to: 301, by: 5)), id: \.self) { index in
                                             Text("\(index)lbs")
-                                                .tag(index)
+                                                .tag(Optional(index))   // the selection is Int?
                                         }
                                     }.fixedSize().frame(maxWidth: .infinity)
                                     Picker("Reps", selection: $_set.Reps) {
                                         ForEach([1,5,8,10,12,15,20,25], id: \.self) { index in
                                             Text("\(index)")
-                                                .tag(index)
+                                                .tag(Optional(index))
                                         }
                                     }.fixedSize().frame(maxWidth: .infinity)
                                 }
@@ -169,6 +177,7 @@ struct ContentView: View {
                         }
                         Button("Clear") {
                             _exerSet.setCoachingString(for: _date, coaching: nil)
+                            Save()  // without this the cleared notes came back on the next refresh
                             _showSummary = false
                         }
                         .padding()
@@ -264,8 +273,16 @@ struct ContentView: View {
     {
         _onDeckId = item.id
         _set = item.GetLastSet()
-        if item.isDuration(), let span = _set.Span {
-            _spanString = String(format: "%g", span)
+        // The last set can be the wrong kind (no sets yet, or the exercise was switched between
+        // weight and duration). Start from that kind's defaults, so the pickers have a value and
+        // the set isn't saved with no weight, reps or units.
+        if item.isDuration() {
+            if _set.Span == nil {
+                _set = SetItem.defaultItem(isDuration: true)
+            }
+            _spanString = String(format: "%g", _set.Span ?? 0)
+        } else if _set.Weight == nil || _set.Reps == nil {
+            _set = SetItem(Weight: 50, Reps: 10, Timestamp: Date.distantPast)
         }
     }
     func Crush(_ id: UUID)
@@ -284,7 +301,14 @@ struct ContentView: View {
         if (_rapid) {
             startTimer(seconds: Double(_exerSet.Interval ?? 60))
         }
-        ExerPersist.SaveSync(_exerSet)
+        Save()
+    }
+    func Save()
+    {
+        _changes += 1
+        ExerPersist.SaveSync(_exerSet) { warning in
+            _warning = warning
+        }
     }
     func TimerColor() -> Color {
         
@@ -317,7 +341,7 @@ struct ContentView: View {
         stopTimer()
         //AddNote("Undo \(_exerSet.GetItem(id: id!).Name)")
         _exerSet.RemoveLast(date: _date)
-        ExerPersist.SaveSync(_exerSet)
+        Save()
         _end = nil
     }
     func Next()
@@ -333,8 +357,15 @@ struct ContentView: View {
         _date = Calendar.current.date(byAdding: .day, value: -1, to: _date) ?? Date()
     }
     func Refresh(){
+        let changes = _changes
         Task{
-            _exerSet.Refresh(other: await ExerPersist.Read(), date: _date);
+            let other = await ExerPersist.Read()
+            // A set logged while the read was out is newer than what came back: keep the screen
+            // as it is (the save is on its way) instead of dropping that set until the next refresh.
+            if (changes == _changes) {
+                _exerSet.Refresh(other: other, date: _date);
+            }
+            _warning = await ExerPersist.Warning()
         }
     }
 
@@ -355,6 +386,9 @@ struct ContentView: View {
     }
 
     func GetClaudeSummary() async {
+        // The answer takes a while; file it under the day it was asked for, even if the date on
+        // screen has been changed by then.
+        let date = _date
         // Always copy the prompt to clipboard
         let profileJSON = _exerSet.AthleteProfile?.ProfileJSON ?? "No profile generated yet"
         UIPasteboard.general.string = buildCoachingPrompt(profileJSON: profileJSON, includeCoach: false)
@@ -406,8 +440,8 @@ struct ContentView: View {
                 systemMessage: coachingSystemMessage
             )
 
-            _exerSet.setCoachingString(for: _date, coaching: _summary)
-            ExerPersist.SaveSync(_exerSet)
+            _exerSet.setCoachingString(for: date, coaching: _summary)
+            Save()
         } catch {
             _summary = "Error: \(error)\n\nAPI Key prefix: \(String(apiKey.prefix(10)))..."
         }

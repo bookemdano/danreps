@@ -19,6 +19,9 @@ struct MaintView: View {
     @State private var _showAPIKeySettings = false
     @State private var _showCoachPrompt = false
     @State private var _rapid: Bool = ContentView.GetRapid()
+    // False until the first load: before that _exerSet is the built-in default list, and saving
+    // it (typing in "Wait" does) would replace the real data.
+    @State private var _ready = false
  
     var body: some View {
         NavigationStack{
@@ -133,6 +136,7 @@ struct MaintView: View {
     }
     func save()
     {
+        if (!_ready) { return }
         _exerSet.Interval = Int(_wait) ?? 60
         _exerSet.CoachPrompt = _coachPrompt
         Task{
@@ -151,6 +155,7 @@ struct MaintView: View {
         print("MaintView Refresh()")
         Task{
             _exerSet.Refresh(other: await ExerPersist.Read(), date: Date());
+            _ready = true
             _wait = String(_exerSet.Interval ?? 60)
             _coachPrompt = _exerSet.GetCoachPrompt()
         }
